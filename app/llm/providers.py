@@ -36,8 +36,9 @@ class GeminiProvider(LLMProvider):
                 for t in self.normalize(turns)
             ],
             "generationConfig": {"maxOutputTokens": max_tokens, "temperature": 0.9},
-            # 총격전·개그성 과격한 대사가 막히지 않게 '높음만 차단'. 성적 내용 필터는 기본값 유지.
-            "safetySettings": [{"category": f"HARM_CATEGORY_{c}", "threshold": "BLOCK_ONLY_HIGH"}
+            # Gemini 2.5 이후는 조절 가능한 필터의 기본값이 OFF. 'BLOCK_ONLY_HIGH'를 보내면 오히려 필터가 켜지므로 OFF를 보낸다.
+            # (아동 보호 등 핵심 보호 장치는 Google이 항상 켜 둔다. 성적 내용 필터는 건드리지 않는다.)
+            "safetySettings": [{"category": f"HARM_CATEGORY_{c}", "threshold": "OFF"}
                                for c in ("HARASSMENT", "HATE_SPEECH", "DANGEROUS_CONTENT")],
         }
         data = await _post(url, {"x-goog-api-key": self.api_key}, body)

@@ -1714,13 +1714,14 @@ const ERROR_TEXT = {
   refused: "이 내용에는 답할 수 없습니다. 다른 방향으로 이야기를 이어 보세요.",
   prompt_too_large: "대화가 너무 깁니다. 되돌리기로 몇 턴을 지우거나 새 대화를 시작하세요.",
   empty_completion: "응답이 비어 있습니다. 다시 생성해 보세요.",
+  blocked: "AI 회사(Google 등)의 안전 필터가 이 답장을 막았습니다. 한 번 더 자동으로 시도했지만 또 막혔어요. '다시 생성'을 누르거나 표현을 조금 바꿔 보세요.",
   network: "연결이 끊겨 답장을 끝까지 받지 못했습니다. 휴대폰에서 다른 앱으로 넘어가거나 화면이 꺼지면 연결이 끊길 수 있어요.",
   upstream_error: "AI 서버와의 연결이 중간에 끊겼습니다.",
 };
 
 // ───────── 끊긴 답장 이어 받기 ─────────
 // 답장이 쓰이다가 연결 문제로 끊기면, 처음부터 다시 쓰게 하지 않고 '끊긴 곳 다음부터' 이어 쓰게 한다.
-const RESUME_CODES = new Set(["network", "upstream_error", "overloaded", "timeout"]);
+const RESUME_CODES = new Set(["network", "upstream_error", "overloaded", "timeout", "blocked"]);
 const MAX_RESUMES = 3; // 직접 호출일 때 자동으로 이어 받는 최대 횟수
 const RESUME_WAIT_MS = [1500, 4000, 8000]; // 이어 받기 전에 기다리는 시간 (서버 혼잡은 잠깐 쉬면 풀리는 경우가 많다)
 const RESUME_NOTE = "(시스템 메모 — 선생님의 말이 아님) 바로 위 답장이 연결 문제로 중간에 끊겼습니다. 끊긴 글자 바로 다음부터 이어서 쓰세요. 이미 쓴 부분을 되풀이하거나 처음부터 다시 쓰지 말고, 남은 내용과 끝의 숨김 태그만 쓰세요.";
@@ -1754,8 +1755,9 @@ async function sampleResumable(room, prefix, opts) {
     } catch (e) {
       acc = joinCut(base, e?.text || "");
       // claude.ai 안에서는 페이지가 스스로 재시도하면 안 되므로, 사용자가 '이어 쓰기' 버튼을 누르게 한다
-      if (IN_CLAUDE || e?.code === "cancelled" || !RESUME_CODES.has(e?.code) || tries >= MAX_RESUMES) throw { ...e, text: acc || undefined };
-      const why = e.code === "overloaded" ? "AI 서버가 붐벼서" : "연결이 끊겨";
+      // 필터 차단인데 쓰인 글이 없으면, 같은 모델로 이미 한 번 더 써 봤으므로 여기서 멈추고 알린다 (계속 두드리지 않게)
+      if (IN_CLAUDE || e?.code === "cancelled" || !RESUME_CODES.has(e?.code) || (e?.code === "blocked" && !acc) || tries >= MAX_RESUMES) throw { ...e, text: acc || undefined };
+      const why = e.code === "overloaded" ? "AI 서버가 붐벼서" : e.code === "blocked" ? "필터에 막혀서" : "연결이 끊겨";
       opts.onStatus?.(acc ? `${why} 잠시 뒤 끊긴 곳부터 이어 받는 중… (${tries + 1}/${MAX_RESUMES})` : `${why} 잠시 뒤 다시 받는 중… (${tries + 1}/${MAX_RESUMES})`, acc);
       await new Promise((ok) => setTimeout(ok, RESUME_WAIT_MS[tries] || 8000));
       await waitVisible();
@@ -2020,7 +2022,10 @@ function splitTurns(turns) {
 function directRequest({ provider, key, model }, system, rest, stream) {
   model = model || AI_PROVIDERS[provider].model;
   if (provider === "gemini") {
-    const GEMINI_SAFETY = ["HARASSMENT", "HATE_SPEECH", "DANGEROUS_CONTENT"].map((c) => ({ category: "HARM_CATEGORY_" + c, threshold: "BLOCK_ONLY_HIGH" }));
+    // Gemini 2.5 이후 모델은 조절 가능한 필터의 기본값이 '끔(OFF)'이다. 예전처럼 'BLOCK_ONLY_HIGH'를 보내면 오히려 필터가 켜져서
+    // 총격전·'죽이고 저도 죽겠어요' 같은 개그 대사가 막혔다. 그래서 명시적으로 OFF를 보낸다.
+    // (아동 보호 같은 핵심 보호 장치는 Google이 항상 켜 두며 조절할 수 없다. 성적 내용 필터는 건드리지 않는다.)
+    const GEMINI_SAFETY = ["HARASSMENT", "HATE_SPEECH", "DANGEROUS_CONTENT"].map((c) => ({ category: "HARM_CATEGORY_" + c, threshold: "OFF" }));
     const path = stream ? "streamGenerateContent?alt=sse" : "generateContent";
     return { url: `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:${path}`,
       headers: { "Content-Type": "application/json", "x-goog-api-key": key },
@@ -2028,7 +2033,6 @@ function directRequest({ provider, key, model }, system, rest, stream) {
         contents: rest.map((t) => ({ role: t.role === "assistant" ? "model" : "user", parts: [{ text: t.content }] })),
         // 3.x Flash는 답하기 전에 '생각'을 하고, 그 분량도 이 제한에 포함된다. 너무 작으면 답장 쓸 몫이 모자라 빈 응답이 된다.
         generationConfig: { maxOutputTokens: 8192, temperature: 0.9 },
-        // 총격전·'죽이고' 같은 개그 대사가 괴롭힘·위험 내용으로 오인되어 막히지 않게 기준을 '높음만 차단'으로 낮춘다. (성적 내용 필터는 기본값 유지)
         safetySettings: GEMINI_SAFETY } };
   }
   if (provider === "claude") {
@@ -2047,6 +2051,16 @@ function deltaOf(provider, data) {
   if (provider === "gemini") return (data.candidates?.[0]?.content?.parts || []).filter((p) => !p.thought).map((p) => p.text || "").join("");
   if (provider === "claude") return data.type === "content_block_delta" ? data.delta?.text || "" : "";
   return data.choices?.[0]?.delta?.content || "";
+}
+// 답장이 왜 끝났는지: 안전 필터 차단(blocked) / 길이 제한(length) / 정상(null)
+function finishOf(provider, data) {
+  let r = "";
+  if (provider === "gemini") r = data.promptFeedback?.blockReason || data.candidates?.[0]?.finishReason || "";
+  else if (provider === "claude") r = data.delta?.stop_reason || data.stop_reason || "";
+  else r = data.choices?.[0]?.finish_reason || "";
+  if (/SAFETY|PROHIBITED|BLOCKLIST|SPII|RECITATION|refusal|content_filter|^OTHER$/i.test(r)) return { kind: "blocked", reason: r };
+  if (/MAX_TOKENS|max_tokens|^length$/i.test(r)) return { kind: "length", reason: r };
+  return null;
 }
 function wholeOf(provider, data) {
   if (provider === "gemini") return (data.candidates?.[0]?.content?.parts || []).map((p) => p.text || "").join("");
@@ -2140,6 +2154,7 @@ function createDirectSample() {
     let model = preferred;
     // 쉬는 모델밖에 없으면 다른 후보부터 시도한다 (이어 받기 등)
     if (resting(model)) model = (await listModels(cfg)).find((m) => !resting(m)) || model;
+    let again = 0; // 같은 모델로 다시 시도한 횟수
     for (let switches = 0; ; switches++) {
       tried.add(model);
       try {
@@ -2151,6 +2166,16 @@ function createDirectSample() {
         return result;
       } catch (e) {
         if (e.code === "cancelled") throw e;
+        // '붐빔(503)'은 몇 초 뒤면 풀리는 경우가 많고, 필터 차단은 다시 쓰면 통과하는 경우가 많다.
+        // 그래서 다른 모델로 바꾸기 전에 같은 모델로 잠깐 쉬었다가 다시 시도한다 (붐빔 2번, 차단 1번).
+        if (!e.text && ((e.code === "overloaded" && again < 2) || (e.code === "blocked" && again < 1))) {
+          again++; switches--;
+          const wait = e.code === "overloaded" ? [1500, 3500][again - 1] + Math.random() * 800 : 300;
+          opts.onStatus?.(e.code === "overloaded" ? `AI 서버가 붐벼서 잠시 뒤 다시 시도하는 중… (${again}/2)` : "필터에 막혀서 한 번 더 써 보는 중…");
+          await new Promise((ok) => setTimeout(ok, wait));
+          continue;
+        }
+        again = 0;
         // 대체 모델이 '요청 형식 오류(400)'를 내면 그 모델은 이 용도로 못 쓰는 것으로 보고 넘어간다
         const switchable = FALLBACK_CODES.has(e.code) || (e.status === 400 && model !== primary);
         if (switchable && !(e.code === "timeout" && e.text)) restModel(model, restFor(e));
@@ -2177,11 +2202,15 @@ function createDirectSample() {
     const { system, rest } = splitTurns(typeof turns === "string"
       ? [{ role: "user", content: "당신은 요청한 형식의 JSON만 출력하는 도우미입니다." }, { role: "user", content: turns }] : turns);
     const req = directRequest({ ...cfg, model }, system, rest, stream);
-    let text = "";
+    let text = "", fin = null;
     try {
       const res = await fetch(req.url, { method: "POST", headers: req.headers, body: JSON.stringify(req.body), signal: ctl.signal });
       if (!res.ok) throw httpError(res.status, await res.text());
-      if (!stream) return { text: wholeOf(cfg.provider, await res.json()), truncated: false };
+      if (!stream) {
+        const data = await res.json(); text = wholeOf(cfg.provider, data); fin = finishOf(cfg.provider, data);
+        if (fin?.kind === "blocked") throw { code: "blocked", message: fin.reason };
+        return { text, truncated: fin?.kind === "length" };
+      }
       // 응답 본문을 조금씩 읽어서 'data: {...}' 줄마다 글자를 이어 붙인다 (SSE)
       const reader = res.body.getReader(), dec = new TextDecoder();
       let buf = "";
@@ -2203,10 +2232,13 @@ function createDirectSample() {
           }
           const d = deltaOf(cfg.provider, data);
           if (d) { text += d; onText?.({ text, delta: d }); }
+          fin = finishOf(cfg.provider, data) || fin;
         }
       }
+      // 안전 필터가 막았으면 (쓰다 만 부분이 있어도) 그렇다고 알린다. 조용히 잘린 답장을 정상처럼 보여 주지 않는다.
+      if (fin?.kind === "blocked") throw { code: "blocked", message: `${model}: ${fin.reason}` };
       if (!text.trim()) throw { code: "empty_completion", message: "empty" };
-      return { text, truncated: false };
+      return { text, truncated: fin?.kind === "length" };
     } catch (e) {
       if (e?.name === "AbortError" || e?.name === "TimeoutError") {
         if (timedOut) throw { code: "timeout", message: `${model} 응답 시간 초과`, text: text || undefined };
