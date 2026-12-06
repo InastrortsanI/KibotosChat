@@ -130,6 +130,7 @@ input:focus, textarea:focus, select:focus { border-color: var(--blue); outline: 
 .who strong { display: block; font-family: var(--display); font-weight: 400; font-size: 1.15rem; }
 .who span { font-size: .85rem; color: var(--ink-soft); }
 .tag-basic { font-family: var(--body); font-size: .7rem; color: var(--ink-soft); border: 1px dashed var(--line); border-radius: 4px; padding: 0 .3rem; margin-left: .3rem; vertical-align: middle; }
+.tag-jp { font-family: var(--body); font-size: .68rem; font-weight: 700; color: var(--ink-soft); border: 1px solid var(--line); border-radius: 999px; padding: 0 .35rem; margin-left: .3rem; vertical-align: middle; }
 
 /* 헤일로 아바타: 노란 링이 호감도만큼 찬다 */
 .halo { --size: 44px; --pct: 0; position: relative; width: var(--size); height: var(--size); flex: none; display: inline-block; }
@@ -1245,9 +1246,9 @@ function renderFilters() {
 function renderRoster() {
   const q = $("#search").value.trim().toLowerCase();
   const list = Object.values(state.students).filter((s) => (!state.schoolFilter || s.school === state.schoolFilter) &&
-    (!q || [s.name, s.full_name, s.club, schoolOf(s).name].some((v) => (v || "").toLowerCase().includes(q))));
+    (!q || [s.name, s.full_name, s.club, schoolOf(s).name, s.server === "jp" ? "일본 서버 일섭 jp" : ""].some((v) => (v || "").toLowerCase().includes(q))));
   $("#roster").innerHTML = list.length ? list.map((s) => `<li><button data-id="${s.id}" style="--school:${schoolOf(s).color}">${halo(s)}
-      <span class="who"><strong>${esc(s.name)}${s.detail === "basic" ? '<span class="tag-basic">자료 보강 중</span>' : ""}</strong>
+      <span class="who"><strong>${esc(s.name)}${s.server === "jp" ? '<span class="tag-jp" title="한국 서버에는 아직 출시되지 않은 학생">일본 서버</span>' : ""}${s.detail === "basic" ? '<span class="tag-basic">자료 보강 중</span>' : ""}</strong>
       <span>${esc(schoolOf(s).name)} · ${esc(s.club || "무소속")}</span></span></button></li>`).join("")
     : `<li class="empty">조건에 맞는 학생이 없습니다. 검색어나 학교 필터를 바꿔 보세요.</li>`;
   $("#roster").querySelectorAll("button").forEach((b) => (b.onclick = () => openStudentSheet(b.dataset.id)));
@@ -1272,6 +1273,7 @@ function openStudentSheet(id) {
       <p class="muted">${b ? `관계: ${esc(stageOf(b.affection).name)} (${b.affection}/100) — ${esc(stageOf(b.affection).short)}` : "아직 대화한 적이 없습니다."}</p></div></div>
     ${s.personality ? `<p>${esc(s.personality)}</p>` : ""}
     ${s.appearance && !s.appearance.startsWith("외모 미확인") ? `<p class="muted">외모: ${esc(s.appearance)}</p>` : ""}
+    ${s.server === "jp" ? `<p class="muted">일본 서버에 먼저 출시된 학생입니다. 일본 서버의 프로필과 대사를 바탕으로 성격·말투를 옮겼습니다.</p>` : ""}
     ${s.detail === "basic" ? `<p class="muted">공개된 자료가 적은 학생입니다. 대화 중 설정이 단순할 수 있습니다.</p>` : ""}
     <dl class="facts">${facts.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join("")}</dl>
     <label for="f-outfit">차림

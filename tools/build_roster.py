@@ -88,6 +88,18 @@ NEW_STUDENTS = [
     ("mai", "마이", "카자마키 마이", "Chronos", "보도부", ""),
     ("sumomo", "스모모", "스모모", "GSC", "행정위원회", ""),
     ("gsc_president", "총학생회장", "총학생회장 (2부)", "GSC", "총학생회장", ""),
+    # 한국 서버 최신 (SchaleDB 공개 데이터 이후)
+    ("xueling", "슈에링", "슈에링", "Shanhaijing", "매화원 원생(?)", "2월 5일"),
+    # 일본 서버 출시 학생 (한국 서버 미출시). 이름 표기는 글로벌 데이터에 미리 들어 있는 한국어 표기를 따르고,
+    # 없는 학생(마나미·우라라·라나)은 일본어 읽기(루비)를 한글로 옮겼다.
+    ("kokoro", "코코로", "토미 코코로", "Odyssey", "다이빙부 (부장)", "6월 11일"),
+    ("kotone", "코토네", "후치가미 코토네", "Odyssey", "다이빙부 (부부장)", "10월 16일"),
+    ("anna", "안나", "니키 안나", "RedWinter", "183호 특별반 (반장)", "3월 10일"),
+    ("erina", "에리나", "니키 에리나", "RedWinter", "183호 특별반 (부반장)", "2월 8일"),
+    ("rana", "라나", "후루하타 라나", "RedWinter", "183호 특별반 (부부반장)", "6월 13일"),
+    ("tsumugi", "츠무기", "시이나 츠무기", "WildHunt", "오컬트연구회 (부회장)", "3월 11일"),
+    ("manami", "마나미", "우루와시 마나미", "WildHunt", "예술평의회 (회장)", "6월 19일"),
+    ("urara", "우라라", "운린인 우라라", "WildHunt", "예술평의회 (부회장)", "7월 28일"),
     # 싯딤의 상자 OS (학생이 아님. 학생들은 둘을 인식하지 못한다)
     ("arona", "아로나", "아로나", "Shittim", "메인 OS", ""),
     ("plana", "프라나", "프라나", "Shittim", "서브 OS", ""),
@@ -100,7 +112,22 @@ NEW_ART = {
     "hikari": 10117, "nozomi": 10118, "takane": 10131, "aoba": 16017, "rei": 10115, "konoka": 10137,
     "miyo": 10127, "fuyu": 10128, "rena": 10138, "chiaki": 10107, "seia": 10110, "kurumi": 10140,
     "eri": 10125, "kanoe": 10126, "nagusa": 10119, "kei": 10135,
+    "xueling": 10144, "kokoro": 10149, "kotone": 10150, "anna": 10151, "erina": 20062, "rana": 26017,
+    "tsumugi": 10152, "manami": 10154, "urara": 20064,
 }
+# SchaleDB 공개 데이터에 없는 학생의 사실 정보 (게임 데이터 LocalizeCharProfile 기준. 일본 서버 학생은 일본어 프로필을 옮김)
+NEW_FACTS = {
+    "xueling": {"year": "극비", "age": "극비", "height": "미측정", "hobby": "달콤한 음식 먹기", "weapon": "저격소총"},
+    "kokoro": {"year": "2학년", "age": "16세", "height": "165cm", "hobby": "잠수, 요리, (혼자서) 노래 부르기", "weapon": "돌격소총"},
+    "kotone": {"year": "2학년", "age": "16세", "height": "171cm", "hobby": "잠수, 독서, 무선 통신", "weapon": "돌격소총"},
+    "anna": {"year": "2학년", "age": "16세", "height": "165cm", "hobby": "재활용, 상장용 액자 만들기", "weapon": "권총"},
+    "erina": {"year": "2학년", "age": "15세", "height": "165cm", "hobby": "요리, 패션 잡지 줍기", "weapon": "권총"},
+    "rana": {"year": "1학년", "age": "12세", "height": "135cm", "hobby": "뜨개질, 암벽 등반", "weapon": "산탄총"},
+    "tsumugi": {"year": "2학년", "age": "16세", "height": "162cm", "hobby": "정처 없는 여행, 거리 공연", "weapon": "기관단총"},
+    "manami": {"year": "3학년", "age": "17세", "height": "163cm", "hobby": "미술품 수집", "weapon": "기관단총"},
+    "urara": {"year": "2학년", "age": "16세", "height": "158cm", "hobby": "대본 수집", "weapon": "권총"},
+}
+JP_ONLY = {"kokoro", "kotone", "anna", "erina", "rana", "tsumugi", "manami", "urara"}  # 일본 서버에만 출시
 # NPC 초상 (SchaleDB에 없음). 게임 데이터의 NPC_Portrait 이름 기준, BA-L10N-Viewer 공개 CDN.
 NPC_ART = {sid: f"https://ba-l10n-r2.cnfast.top/ba/01_01_Character/npc_portrait_{name}.png" for sid, name in {
     "rin": "rin", "momoka": "momoka", "ayumu": "np0013", "aoi": "np0032", "kaya": "np0015", "haine": "np0033",
@@ -127,6 +154,7 @@ EXTRA_OUTFITS = {
 PLACEHOLDER = "(공개 자료 부족)"
 
 APPEARANCE = ROOT / "tools" / "appearance.json"  # 외모 요약 (직접 작성)
+COSTUMES = ROOT / "tools" / "costumes.json"
 PEERS = ROOT / "tools" / "peers.json"            # 학생 간 말투 (tools/build_peers.py 가 시나리오에서 집계)
 # 부름말만으로는 누군지 알 수 없는 경우와, 집계에 잡히지 않았지만 대사로 확인한 경우를 손으로 보충한다.
 TITLE_WHO = {("midori", "#언니"): "모모이", ("momoi", "#언니"): None}
@@ -226,12 +254,23 @@ def main(db_path: str) -> None:
         if sid in known:
             continue
         entry = {"id": sid, "art": NEW_ART.get(sid), "art_url": NPC_ART.get(sid) or BASE_ART.get(sid), "name": name, "full_name": full, "school": school, "club": club,
-                 "birthday": birthday, "outfits": EXTRA_OUTFITS.get(sid, [])}
+                 "birthday": birthday, "outfits": EXTRA_OUTFITS.get(sid, []), **NEW_FACTS.get(sid, {})}
+        if sid in JP_ONLY:
+            entry["server"] = "jp"
         roster.append(apply_persona(entry, personas.get(sid)))
 
+    costumes = json.loads(COSTUMES.read_text(encoding="utf-8")) if COSTUMES.exists() else {}
     for e in roster:
         if e["id"] in NAME_OVERRIDE:
             e["name"], e["full_name"] = NAME_OVERRIDE[e["id"]]
+        # SchaleDB 이후 게임에 나온 의상을 덧붙인다 (tools/build_costumes.py 가 만든 목록)
+        for outfit, item in costumes.get(e["name"], {}).items():
+            if outfit not in e["outfits"]:
+                e["outfits"].append(outfit)
+            if item["art"] != e.get("art"):
+                e.setdefault("outfit_art", {}).setdefault(outfit, item["art"])
+            if item.get("server") == "jp":
+                e.setdefault("jp_outfits", []).append(outfit)
         if e["id"] in ALIASES:
             e["aliases"] = ALIASES[e["id"]]
     names = {e["id"]: e["name"] for e in roster}
