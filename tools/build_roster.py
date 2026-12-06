@@ -7,6 +7,7 @@
 사용법:  python tools/build_roster.py <SchaleDB students.json 경로>
 """
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -157,7 +158,10 @@ APPEARANCE = ROOT / "tools" / "appearance.json"  # 외모 요약 (직접 작성)
 COSTUMES = ROOT / "tools" / "costumes.json"
 PEERS = ROOT / "tools" / "peers.json"            # 학생 간 말투 (tools/build_peers.py 가 시나리오에서 집계)
 # 부름말만으로는 누군지 알 수 없는 경우와, 집계에 잡히지 않았지만 대사로 확인한 경우를 손으로 보충한다.
-TITLE_WHO = {("midori", "#언니"): "모모이", ("momoi", "#언니"): None}
+TITLE_WHO = {("midori", "#언니"): "모모이", ("momoi", "#언니"): None,
+             ("kokona", "#언니"): "슌", ("kayoko", "#사장"): "아루", ("ako", "#부장님"): "히나", ("iori", "#부장"): "히나",
+             ("eimi", "#부장"): "히마리", ("hibiki", "#부장"): "우타하", ("izuna", "#부장"): "미치루",
+             ("hanae", "#단장님"): "미네", ("serina", "#단장님"): "미네", ("tomoe", "#회장님"): "체리노", ("reijo", "#회장님"): "루미"}
 # 표시 이름 바꾸기: SchaleDB의 '시로코*테러'는 별표(*)가 '행동' 표시와 겹쳐 대사·입력이 잘못 나뉜다. 게임 시나리오 표기('시로코 테러')로 쓴다.
 NAME_OVERRIDE = {"shiroko_terror": ("시로코 테러", "스나오오카미 시로코(테러)")}
 # 유저나 AI가 부를 수 있는 다른 이름. 이 이름으로 불러도 그 학생으로 알아본다.
@@ -166,6 +170,18 @@ ALIASES = {"shiroko_terror": ["시로코*테러", "시로코＊테러", "시로�
 PEER_EXTRA = {"midori": [["kei", "반말", "케이 쨩", 9]],  # '케이 쨩도 너무 화내지 말아 줘'
               "momoi": [["yuzu", "반말", "유즈", 9]],
               "yuuka": [["aris", "반말", "아리스 쨩", 4]]}  # 대사 전체로는 '아리스 쨩' 12회 / '아리스 양' 6회     # '유즈는 어떻게 생각해?' ('유즈!'처럼 부름말만 있는 대사가 많아 집계에서 빠짐)
+
+
+def grade(e: dict) -> int:
+    """'2학년' → 2. 학년을 모르면 0."""
+    m = re.match(r"(\d)", str(e.get("year") or ""))
+    return int(m.group(1)) if m else 0
+
+
+def same_club(a: dict, b: dict) -> bool:
+    """같은 학원·같은 동아리인지. '다이빙부 (부장)'처럼 괄호 속 직책은 빼고 비교한다."""
+    club = lambda e: re.sub(r"\s*\(.*\)", "", e.get("club") or "").strip()
+    return a["school"] == b["school"] and club(a) and club(a) == club(b) and club(a) not in ("무소속", "")
 
 
 def load_personas() -> dict:
@@ -205,7 +221,8 @@ def peer_text(sid: str, rows: list, names: dict) -> str:
         else:
             label = f"{names.get(tid, tid)}('{form}')"
         groups.setdefault(reg, []).append(label)
-    order = [("반말", "반말"), ("존댓말", "존댓말"), ("섞음", "반말·존댓말 섞음")]
+    order = [("반말", "반말"), ("존댓말", "존댓말"), ("섞음", "반말·존댓말 섞음"),
+             ("호칭만", "부르는 말"), ("학년", "부르는 말(동아리 선배)")]
     return " / ".join(f"{title}: {', '.join(groups[k])}" for k, title in order if k in groups)
 
 
@@ -279,6 +296,12 @@ def main(db_path: str) -> None:
             e["appearance"] = looks[e["id"]]
         # 같은 상대가 있으면 PEER_EXTRA(직접 확인한 값)가 집계값을 덮어쓴다. dict는 넣은 순서를 지킨다.
         rows = list({r[0]: r for r in peers.get(e["id"], []) + PEER_EXTRA.get(e["id"], [])}.values())
+        # 게임 대사에 자료가 없는 같은 동아리 선배는 기본값 '○○ 선배'로 부른다 (노노미가 호시노를 '호시노 쨩'으로 부르던 문제)
+        have = {r[0] for r in rows}
+        titled = {TITLE_WHO.get((e["id"], r[0])) for r in rows if r[0].startswith("#")}  # '부장'(히나)처럼 직함으로 부르는 상대
+        for o in roster:
+            if o["id"] != e["id"] and o["id"] not in have and o["name"] not in titled and same_club(e, o) and grade(o) > grade(e) > 0:
+                rows.append([o["id"], "학년", f"{o['name']} 선배", 0])
         if rows:
             e["peers"] = peer_text(e["id"], rows, names)
 
